@@ -33,8 +33,11 @@
 ```powershell
 .venv\Scripts\python cli.py template validate lined_content_page_candidate
 .venv\Scripts\python cli.py template preview lined_content_page_candidate
+.venv\Scripts\python cli.py day export 2026-07-11 --template lined_content_page_candidate
 .venv\Scripts\streamlit run app.py
 ```
+
+`template validate` 不能正式套打时退出码为 1。`day export` 只会把已经批准的日记排到这个模板上；预览成功仍然不等于另一台打印机已经对齐。
 
 配置中所有素材路径均相对于项目根目录，没有本机绝对路径。现有 v1 配置可由程序兼容加载，不要求先修改原文件。
 

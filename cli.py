@@ -5,7 +5,9 @@ import json
 import sys
 from pathlib import Path
 
+from src.daily_export import export_daily_drafts, resolve_export_dates
 from src.export_manager import ExportManager
+from src.project_doctor import project_doctor
 from src.models import LayoutDocument, PrinterCalibration, TextItem
 from src.line_detector import LineDetectionOptions, apply_detected_lines, detect_horizontal_lines
 from src.daily_material_reader import load_daily_review, save_daily_review
@@ -62,6 +64,7 @@ def build_parser() -> argparse.ArgumentParser:
     project = groups.add_parser("project")
     project_commands = project.add_subparsers(dest="command", required=True)
     project_commands.add_parser("init")
+    project_commands.add_parser("doctor", help="检查字体、模板和启动入口")
 
     requirements = groups.add_parser("requirements")
     requirement_commands = requirements.add_subparsers(dest="command", required=True)
@@ -175,6 +178,22 @@ def build_parser() -> argparse.ArgumentParser:
     day_review = day_commands.add_parser("review-app")
     day_review.add_argument("--host", default="127.0.0.1")
     day_review.add_argument("--port", type=int, default=8765)
+
+    day_export = day_commands.add_parser(
+        "export",
+        help="把每日草稿排到模板上，并输出预览、套打和调试 PDF",
+    )
+    day_export.add_argument("dates", nargs="*", help="一个或多个 YYYY-MM-DD")
+    day_export.add_argument("--from-date", dest="from_date")
+    day_export.add_argument("--to-date", dest="to_date")
+    day_export.add_argument("--template", help="套打模板编号；默认使用当日记录或公开正文页")
+    day_export.add_argument("--printer-name", help="使用已保存的打印机偏移")
+    day_export.add_argument("--page-start", type=int, default=1)
+    day_export.add_argument(
+        "--preview-only",
+        action="store_true",
+        help="未批准的草稿也可以生成预览和调试 PDF，但不写正式套打",
+    )
     return parser
 
 
@@ -183,6 +202,9 @@ def execute(args: argparse.Namespace) -> int:
     if args.group == "project" and args.command == "init":
         paths.ensure()
         _json_print({"status": "initialized", "root": paths.root})
+        return 0
+    if args.group == "project" and args.command == "doctor":
+        _json_print(project_doctor(paths))
         return 0
 
     if args.group == "requirements" and args.command == "import":
@@ -281,15 +303,16 @@ def execute(args: argparse.Namespace) -> int:
     if args.group == "template" and args.command == "validate":
         config = load_template(paths, args.template_id)
         issues = validate_template(config)
+        valid_for_print = not any(issue.severity.value == "error" for issue in issues)
         _json_print(
             {
                 "template_id": config.template_id,
                 "schema_version": config.schema_version,
-                "valid_for_print": not any(issue.severity.value == "error" for issue in issues),
+                "valid_for_print": valid_for_print,
                 "issues": issues,
             }
         )
-        return 0
+        return 0 if valid_for_print else 1
     if args.group == "template" and args.command == "migrate":
         config, changed = migrate_template(paths, args.template_id, args.apply)
         _json_print(
@@ -408,6 +431,19 @@ def execute(args: argparse.Namespace) -> int:
         from daily_review_app import serve
 
         serve(paths, args.host, args.port)
+        return 0
+    if args.group == "day" and args.command == "export":
+        dates = resolve_export_dates(paths, args.dates, args.from_date, args.to_date)
+        _json_print(
+            export_daily_drafts(
+                paths,
+                dates,
+                args.template,
+                preview_only=args.preview_only,
+                printer_name=args.printer_name,
+                page_number_start=args.page_start,
+            )
+        )
         return 0
     raise ValueError("Unsupported command")
 

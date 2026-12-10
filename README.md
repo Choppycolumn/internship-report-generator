@@ -26,7 +26,9 @@
 - 本科生第一人称日记式写作规则，默认建议每日 500—800 字。
 - 元话语、信息核验说明和照片分析式表达扫描；命中时阻止正式批准。
 - 带模板背景预览 PDF、无背景套打 PDF、坐标调试 PDF。
+- 已批准的每日草稿按模板排版，输出同一天或一段日期的预览、套打和调试 PDF；未批准内容不能进入正式套打。
 - 打印机偏移、横纵缩放和旋转补偿基础。
+- 优先嵌入本机宋体或思源/Noto 等中文字体；找不到可嵌入字体时会明确退回未嵌入的 STSong-Light。
 
 ## 关键安全边界
 
@@ -46,7 +48,20 @@ cd internship-report-generator
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python cli.py project init
+.venv\Scripts\python cli.py project doctor
 ```
+
+macOS 或 Linux 使用虚拟环境里的 `python`，并把反斜线换成正斜线：
+
+```bash
+python -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python cli.py project init
+.venv/bin/python cli.py project doctor
+.venv/bin/python launch_daily_review.py
+```
+
+`project doctor` 会说明当前套打实际嵌入的是哪一个字体。如果结果里的字体未嵌入，正式打印前请安装宋体、思源宋体或 Noto Serif CJK，或把字体文件路径写进 `config/fonts.json` 的 `candidate_paths`。
 
 启动模板标定界面：
 
@@ -68,11 +83,11 @@ start_daily_review.cmd
 .venv\Scripts\python launch_daily_review.py
 ```
 
-如果双击没有反应，可在项目目录运行 `start_daily_review.cmd` 查看错误提示。仓库通过 `.gitattributes` 强制该启动器使用 Windows CRLF 换行，并保持批处理外壳为 ASCII，避免 `cmd.exe` 因 UTF-8 中文和 LF 换行错误拆分命令。
+如果双击没有反应，可在项目目录运行 `start_daily_review.cmd` 查看错误提示。仓库通过 `.gitattributes` 强制该启动器使用 Windows CRLF 换行，并保持批处理外壳为 ASCII，避免 `cmd.exe` 因 UTF-8 中文和 LF 换行错误拆分命令。macOS 和 Linux 可以运行 `./start_daily_review.sh`，或直接执行上面的 `launch_daily_review.py`。
 
 在页面中选择日期并上传多张照片，每张照片下方可填写图题和对应的生成文字，再逐项勾选确认。原图、处理图和审核结果保存在本机 `days/YYYY-MM-DD/`，不会自动上传。
 
-“前一天”和“后一天”按照已保存的报告日期切换，会自动跳过周末等没有报告的日期。“批准”会确认当天全部待确认项、图片和草稿段落，再执行元话语、第一人称、重复度和图片完整性检查；通过后内容立即锁定。
+“前一天”和“后一天”按照已保存的报告日期切换，会自动跳过周末等没有报告的日期。“批准”会确认当天全部待确认项、图片和草稿段落，再执行元话语、第一人称、重复度和图片完整性检查；通过后内容立即锁定。批准后可以在同一页生成预览 PDF 或正式套打 PDF，文件写在本机 `outputs/` 下。
 
 ## 不接外部模型 API 的 Codex 协作流程
 
@@ -85,6 +100,7 @@ start_daily_review.cmd
 3. Codex 读取 `days/YYYY-MM-DD/`、近期已批准记录和禁写项，在对话中生成内容。
 4. Codex 将简化草稿写回本地；确定性引擎补齐字数、相似度、版本和内容哈希。
 5. 在审核网页修改并清空待确认项，最后批准锁定。
+6. 运行 `day export` 生成预览和正式套打，先用普通纸以实际大小试打。
 
 对应的本地命令为：
 
@@ -93,9 +109,13 @@ start_daily_review.cmd
 .venv\Scripts\python cli.py day import-draft <codex-draft.json>
 .venv\Scripts\python cli.py day word-count 2026-07-11
 .venv\Scripts\python cli.py day approve 2026-07-11
+.venv\Scripts\python cli.py day export 2026-07-11
+.venv\Scripts\python cli.py day export --from-date 2026-07-01 --to-date 2026-07-31 --printer-name "办公室激光打印机"
 ```
 
 `day draft` 只生成不虚构事实的安全框架；最终自然语言内容可以由当前 Codex 对话生成并写回。
+
+`day export` 只把已批准草稿排到模板上。它会写出预览、正式套打和坐标调试三类 PDF；日期范围内每一天从新的一页开始。尚未批准时可以加 `--preview-only` 查看版面，这时不会生成正式套打。模板默认使用当天 `metadata.json` 里的 `template_id`，否则使用已公开的 `lined_content_page_candidate`。打印机名称要先用 `printer set-calibration` 保存偏移。`template validate` 在模板不能正式套打时返回退出码 1。
 
 写作规则要求事实筛选只在生成内部进行。无法确认的细节直接省略或宽泛表达，正文不得向读者解释信息来源、证据充分性或省略原因。普通办公环境照片只作一句自然概括，不逐项描述画面物品。正式批准前，程序会扫描常见元话语并检查第一人称视角。
 

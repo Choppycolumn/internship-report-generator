@@ -5,6 +5,7 @@
     "C:/Windows/Fonts/msyh.ttc",
     "C:/Windows/Fonts/simhei.ttf"
   ],
+  "search_system_fonts": true,
   "fallback_pdf_font": "STSong-Light"
 }
 

@@ -19,6 +19,7 @@ def project_paths(tmp_path: Path) -> ProjectPaths:
     fonts = {
         "candidate_paths": [],
         "fallback_pdf_font": "STSong-Light",
+        "search_system_fonts": False,
     }
     (tmp_path / "config" / "fonts.json").write_text(
         json.dumps(fonts), encoding="utf-8"

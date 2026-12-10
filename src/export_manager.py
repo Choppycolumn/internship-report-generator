@@ -19,6 +19,8 @@ class ExportManager:
         config: TemplateConfig,
         document: LayoutDocument,
         calibration: PrinterCalibration | None = None,
+        *,
+        include_print: bool = True,
     ) -> dict[str, Path | None]:
         validation = validate_layout(config, document)
         report_path = self.paths.output_reports / f"{document.output_stem}_validation.json"
@@ -30,7 +32,7 @@ class ExportManager:
         self.renderer.render(config, document, debug, "debug", calibration)
 
         formal: Path | None = None
-        if validation.valid_for_print:
+        if include_print and validation.valid_for_print:
             formal = self.paths.output_print / f"{document.output_stem}_print.pdf"
             self.renderer.render(config, document, formal, "print", calibration)
         return {
@@ -45,6 +47,8 @@ class ExportManager:
         configs: dict[str, TemplateConfig],
         document: PaginatedDocument,
         calibrations: dict[str, PrinterCalibration] | None = None,
+        *,
+        include_print: bool = True,
     ) -> dict[str, Path | None]:
         validation = validate_paginated_layout(configs, document)
         report_path = self.paths.output_reports / f"{document.output_stem}_validation.json"
@@ -56,7 +60,7 @@ class ExportManager:
         )
         self.renderer.render_paginated(configs, document, debug, "debug", calibrations)
         formal: Path | None = None
-        if validation.valid_for_print:
+        if include_print and validation.valid_for_print:
             formal = self.paths.output_print / f"{document.output_stem}_print.pdf"
             self.renderer.render_paginated(
                 configs, document, formal, "print", calibrations

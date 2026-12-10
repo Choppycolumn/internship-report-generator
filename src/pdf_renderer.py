@@ -31,6 +31,37 @@ class LayoutValidationError(RuntimeError):
     pass
 
 
+def fitted_image_box(
+    x_mm: float,
+    y_mm: float,
+    width_mm: float,
+    height_mm: float,
+    source_width: int,
+    source_height: int,
+    crop_mode: str,
+) -> tuple[float, float, float, float]:
+    """Return the rectangle actually painted for a photo.
+
+    ``contain`` letterboxes inside the reserved frame and the printed border
+    follows the photograph. ``cover`` fills the reserved frame.
+    """
+    if (
+        crop_mode == "cover"
+        or source_width <= 0
+        or source_height <= 0
+        or width_mm <= 0
+        or height_mm <= 0
+    ):
+        return x_mm, y_mm, width_mm, height_mm
+    frame_ratio = width_mm / height_mm
+    source_ratio = source_width / source_height
+    if source_ratio > frame_ratio:
+        draw_height_mm = width_mm / source_ratio
+        return x_mm, y_mm + (height_mm - draw_height_mm) / 2.0, width_mm, draw_height_mm
+    draw_width_mm = height_mm * source_ratio
+    return x_mm + (width_mm - draw_width_mm) / 2.0, y_mm, draw_width_mm, height_mm
+
+
 def _top_left_rect_to_pdf(
     region: RegionMM, page_height_mm: float
 ) -> tuple[float, float, float, float]:
@@ -188,11 +219,15 @@ class PdfRenderer:
             with Image.open(source) as opened:
                 image = opened.convert("RGB")
             frame_ratio = item.width_mm / item.height_mm
-            source_ratio = image.width / image.height
-            draw_x_mm = item.x_mm
-            draw_y_mm = item.y_mm
-            draw_width_mm = item.width_mm
-            draw_height_mm = item.height_mm
+            draw_x_mm, draw_y_mm, draw_width_mm, draw_height_mm = fitted_image_box(
+                item.x_mm,
+                item.y_mm,
+                item.width_mm,
+                item.height_mm,
+                image.width,
+                image.height,
+                item.crop_mode,
+            )
             image_reader: ImageReader
             if item.crop_mode == "cover":
                 target_width = max(1, round(image.height * frame_ratio))
@@ -216,12 +251,6 @@ class PdfRenderer:
                 buffer.seek(0)
                 image_reader = ImageReader(buffer)
             else:
-                if source_ratio > frame_ratio:
-                    draw_height_mm = item.width_mm / source_ratio
-                    draw_y_mm += (item.height_mm - draw_height_mm) / 2.0
-                else:
-                    draw_width_mm = item.height_mm * source_ratio
-                    draw_x_mm += (item.width_mm - draw_width_mm) / 2.0
                 image_reader = ImageReader(image)
             pdf.drawImage(
                 image_reader,
@@ -236,10 +265,10 @@ class PdfRenderer:
                 pdf.setStrokeColorRGB(0.25, 0.25, 0.25)
                 pdf.setLineWidth(0.45)
                 pdf.rect(
-                    mm_to_points(item.x_mm),
-                    mm_to_points(page_height_mm - item.y_mm - item.height_mm),
-                    mm_to_points(item.width_mm),
-                    mm_to_points(item.height_mm),
+                    mm_to_points(draw_x_mm),
+                    mm_to_points(page_height_mm - draw_y_mm - draw_height_mm),
+                    mm_to_points(draw_width_mm),
+                    mm_to_points(draw_height_mm),
                     stroke=1,
                     fill=0,
                 )

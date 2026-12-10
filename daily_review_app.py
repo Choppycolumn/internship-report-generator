@@ -18,6 +18,7 @@ from src.daily_material_reader import (
     save_daily_review,
     validate_date,
 )
+from src.daily_export import export_daily_drafts
 from src.daily_report_generator import (
     approve_daily_draft,
     fully_approve_daily_draft,
@@ -125,7 +126,10 @@ HTML = r"""<!doctype html>
     <div class="actions">
       <button id="generateDraft" type="button">生成安全草稿框架</button>
       <button id="saveDraft" type="button">保存草稿修改</button>
+      <button id="exportPreview" type="button">生成预览 PDF</button>
+      <button id="exportPrint" type="button">生成套打 PDF</button>
     </div>
+    <div class="field"><label for="exportTemplate">套打模板</label><input id="exportTemplate" type="text" placeholder="留空则使用当天记录的模板，例如 lined_content_page_candidate"></div>
     <div id="draftMessage" class="panel-intro">尚未加载草稿。</div>
     <div id="draftEditor" hidden>
       <div class="field"><label for="draftTitle">草稿标题</label><input id="draftTitle" type="text"></div>
@@ -186,6 +190,8 @@ function renderDraft() {
   editor.hidden=!draft;
   $('#saveDraft').disabled=!draft||locked;
   $('#fullyApproveDay').disabled=!draft||locked;
+  $('#exportPreview').disabled=!draft;
+  $('#exportPrint').disabled=!draft||!locked;
   if(!draft){$('#draftMessage').textContent='尚未加载草稿。';return;}
   $('#draftMessage').innerHTML=locked?'<div class="locked">该日期草稿已经批准并锁定。</div>':`草稿版本 ${draft.version} · 置信度 ${(draft.confidence*100).toFixed(0)}%`;
   $('#draftTitle').value=draft.title||''; $('#draftTitle').disabled=locked;
@@ -293,6 +299,19 @@ async function saveDraftChanges(){
 
 $('#generateDraft').onclick=async()=>{try{await saveReview();const response=await fetch('/api/generate-draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('#date').value})});const data=await response.json();if(!response.ok)throw new Error(data.error||'草稿生成失败');draft=data.draft;renderDraft();}catch(error){$('#draftMessage').textContent=error.message;}};
 $('#saveDraft').onclick=async()=>{try{await saveDraftChanges();}catch(error){$('#draftMessage').textContent=error.message;}};
+async function exportDay(previewOnly){
+  $('#status').textContent=previewOnly?'正在生成预览 PDF…':'正在生成套打 PDF…';
+  const template=$('#exportTemplate').value.trim();
+  const response=await fetch('/api/export-day',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('#date').value,preview_only:previewOnly,template:template||null})});
+  const data=await response.json();
+  if(!response.ok) throw new Error(data.error||'导出失败');
+  const exp=data.export;
+  const target=previewOnly?exp.preview:(exp.print||'未生成正式套打，请先批准或查看校验结果');
+  const warning=exp.font&&exp.font.warning?` ${exp.font.warning}`:'';
+  $('#status').textContent=`${previewOnly?'预览':'套打'}：${target}${warning}`;
+}
+$('#exportPreview').onclick=()=>exportDay(true).catch(error=>{$('#status').textContent=error.message;});
+$('#exportPrint').onclick=()=>exportDay(false).catch(error=>{$('#status').textContent=error.message;});
 $('#fullyApproveDay').onclick=async()=>{
   if(!draft||draft.status==='approved') return;
   if(!window.confirm('批准后当天内容将被完全确认并锁定，是否继续？')) return;
@@ -479,6 +498,7 @@ def make_handler(paths: ProjectPaths):
                 "/api/save-draft",
                 "/api/approve-draft",
                 "/api/fully-approve-draft",
+                "/api/export-day",
             }:
                 self.send_error(404)
                 return
@@ -504,6 +524,16 @@ def make_handler(paths: ProjectPaths):
                 elif path == "/api/approve-draft":
                     draft = approve_daily_draft(paths, str(payload.get("date", "")))
                     self._send_json({"ok": True, "draft": _draft_payload(draft)})
+                elif path == "/api/export-day":
+                    template = payload.get("template") or None
+                    exported = export_daily_drafts(
+                        paths,
+                        [str(payload.get("date", ""))],
+                        template,
+                        preview_only=bool(payload.get("preview_only")),
+                        printer_name=payload.get("printer_name") or None,
+                    )
+                    self._send_json({"ok": True, "export": exported})
                 else:
                     draft = fully_approve_daily_draft(paths, str(payload.get("date", "")))
                     self._send_json({"ok": True, "draft": _draft_payload(draft)})
